@@ -1,0 +1,15 @@
+metric,suite,n,value,ci95_low,ci95_high,extra
+invariance_consistency,invariance,721,0.8793342579750347,0.8535248207024688,0.9011228154155466,share with unchanged top-1 label
+invariance_mean_total_variation,invariance,721,0.11843114969548946,,,
+invariance_mean_abs_delta_max,invariance,721,0.05078404953044573,,,
+invariance_mean_abs_delta_pred_class,invariance,721,0.10137716561126106,,,
+token_probe_flip_rate,token_probe,1560,0.21025641025641026,0.19075907346260845,0.23117726586996845,all variants
+token_probe_mean_delta_target,token_probe,1560,0.09016771769163079,,,signed; target = the edit's category
+token_probe_mean_delta_max,token_probe,1560,-0.04519661842185273,,,
+token_probe_flip_rate_target_is_predicted,token_probe,260,0.057692307692307696,0.03527020903769844,0.09299462865279463,subset: the edit targets the category predicted for the original
+token_probe_mean_delta_target_target_is_predicted,token_probe,260,-0.029137806892686052,,,
+causal_reversal_share_expected_direction,real_fix,1,0.0,0.0,0.7934567085261071,delta_target has the expected sign
+causal_reversal_share_beyond_eps,real_fix,1,0.0,0.0,0.7934567085261071,eps=0.05
+causal_reversal_mean_delta_target,real_fix,1,0.0015827417373658337,,,
+causal_reversal_median_delta_target,real_fix,1,0.0015827417373658337,,,
+causal_reversal_label_flip_rate,real_fix,1,0.0,0.0,0.7934567085261071,reported separately; not a causal claim
