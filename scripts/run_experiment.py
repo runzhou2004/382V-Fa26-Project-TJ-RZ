@@ -61,6 +61,65 @@ def make_batches(variants_path, batch_dir, batch_size):
     return batches
 
 
+def score_resumable(variants_path, batch_dir, predictions_path, args):
+    """Score variants in resumable batches; returns (combined predictions, batches)."""
+    batches = make_batches(variants_path, batch_dir, args.batch_tests)
+    for input_path, out_path, expected_ids, test_count in batches:
+        reusable = False
+        if out_path.exists() and not args.force_rescore:
+            try:
+                scored = pd.read_csv(out_path, usecols=["variant_id"])
+                actual_ids = set(scored["variant_id"].astype(str))
+                reusable = actual_ids == expected_ids and len(scored) == len(expected_ids)
+            except (ValueError, pd.errors.EmptyDataError):
+                reusable = False
+        if reusable:
+            print(f"Reuse {out_path.name}: {test_count} tests, {len(expected_ids)} variants", flush=True)
+            continue
+        tmp_path = out_path.with_suffix(out_path.suffix + ".tmp")
+        print(f"\n=== Score {input_path.name}: {test_count} tests, {len(expected_ids)} variants ===", flush=True)
+        subprocess.run([sys.executable, str(SCRIPTS / "score_variants.py"),
+                        "--variants", str(input_path), "--out", str(tmp_path),
+                        *score_args(args)], cwd=ROOT, check=True)
+        tmp_path.replace(out_path)
+
+    variants = pd.read_csv(variants_path, usecols=["variant_id", "suite"])
+    expected_all = set(variants.loc[variants["suite"] != "original", "variant_id"].astype(str))
+    combined = pd.concat([pd.read_csv(out) for _, out, _, _ in batches], ignore_index=True)
+    actual = combined["variant_id"].astype(str)
+    if actual.duplicated().any() or set(actual) != expected_all:
+        raise SystemExit(f"Combined predictions for {variants_path.name} do not match generated variants. "
+                         "Rerun to resume missing batches.")
+    combined.to_csv(predictions_path, index=False)
+    print(f"Combined {len(combined)} predictions from {len(batches)} batches ({variants_path.name}).", flush=True)
+    return combined, batches
+
+
+def generate_other_variants(pairs_dir, out_variants, out_manifest, java_dir):
+    """Invariance, token probes, reversal, sensitivity and specificity variants.
+
+    Pass 1 perturbs pre.java for every non-fake suite. Pass 2 also perturbs
+    post.java for the causal suites (sensitivity needs the fixed version as its
+    base). The two outputs are merged; shared pre-version rows are kept once.
+    """
+    tmp = RESULTS / "other_parts"
+    tmp.mkdir(parents=True, exist_ok=True)
+    parts = []
+    for tag, extra in (("pre", ["--suites", "invariance", "token_probe", "real_fix", "real_cause", "specificity"]),
+                       ("post", ["--also-post", "--suites", "real_fix", "real_cause", "specificity"])):
+        v, m = tmp / f"{tag}_variants.csv", tmp / f"{tag}_manifest.csv"
+        run(f"Generate other-suite variants ({tag})", "perturb.py", "--pairs-dir", pairs_dir,
+            "--out", v, "--manifest", m, "--java-dir", java_dir, *extra)
+        parts.append((v, m))
+    variants = pd.concat([pd.read_csv(v, keep_default_na=False) for v, _ in parts], ignore_index=True)
+    manifest = pd.concat([pd.read_csv(m, keep_default_na=False) for _, m in parts], ignore_index=True)
+    variants = variants.drop_duplicates("variant_id")
+    manifest = manifest.drop_duplicates("variant_id")
+    variants.to_csv(out_variants, index=False)
+    manifest.to_csv(out_manifest, index=False)
+    print(f"Merged {len(variants)} variant rows, {len(manifest)} manifest rows.", flush=True)
+
+
 def main():
     ap = argparse.ArgumentParser(description=__doc__)
     ap.add_argument("--src-dir", default="/app/src", help="FlakyLens source folder containing codebert_model.py")
@@ -70,6 +129,8 @@ def main():
     ap.add_argument("--device", default="auto", help="auto, cpu, or a torch device such as cuda")
     ap.add_argument("--batch-tests", type=int, default=10, help="test IDs per fake-fix scoring batch")
     ap.add_argument("--force-rescore", action="store_true", help="rerun real and fake model scoring")
+    ap.add_argument("--skip-other-suites", action="store_true",
+                    help="skip invariance, token-probe, reversal, sensitivity and specificity (fake-fix and real pairs only)")
     ap.add_argument("--refresh-pairs", action="store_true",
                     help="refresh curated pairs using accepted_candidates.csv and GitHub; requires gh")
     args = ap.parse_args()
@@ -129,36 +190,8 @@ def main():
         "--suites", "fake_fix")
 
     batch_dir = RESULTS / "fake_batches"
-    batches = make_batches(fake_variants, batch_dir, args.batch_tests)
-    for input_path, out_path, expected_ids, test_count in batches:
-        reusable = False
-        if out_path.exists() and not args.force_rescore:
-            try:
-                scored = pd.read_csv(out_path, usecols=["variant_id"])
-                actual_ids = set(scored["variant_id"].astype(str))
-                reusable = actual_ids == expected_ids and len(scored) == len(expected_ids)
-            except (ValueError, pd.errors.EmptyDataError):
-                reusable = False
-        if reusable:
-            print(f"Reuse {out_path.name}: {test_count} tests, {len(expected_ids)} variants", flush=True)
-            continue
-        tmp_path = out_path.with_suffix(out_path.suffix + ".tmp")
-        print(f"\n=== Score {input_path.name}: {test_count} tests, {len(expected_ids)} variants ===", flush=True)
-        subprocess.run([sys.executable, str(SCRIPTS / "score_variants.py"),
-                        "--variants", str(input_path), "--out", str(tmp_path),
-                        *score_args(args)], cwd=ROOT, check=True)
-        tmp_path.replace(out_path)
-
-    variants = pd.read_csv(fake_variants, usecols=["variant_id", "suite"])
-    expected_all = set(variants.loc[variants["suite"] != "original", "variant_id"].astype(str))
-    combined = pd.concat([pd.read_csv(out) for _, out, _, _ in batches], ignore_index=True)
-    actual = combined["variant_id"].astype(str)
-    if actual.duplicated().any() or set(actual) != expected_all:
-        raise SystemExit("Combined fake-fix predictions do not match generated variants. "
-                         "Rerun to resume missing batches.")
     fake_predictions = RESULTS / "fake_variant_predictions.csv"
-    combined.to_csv(fake_predictions, index=False)
-    print(f"Combined {len(combined)} predictions from {len(batches)} fake-fix batches.", flush=True)
+    combined, batches = score_resumable(fake_variants, batch_dir, fake_predictions, args)
 
     out_dir = RESULTS / "final_metrics"
     run("Calculate metrics", "metrics.py", "--pair-predictions", pair_out,
@@ -169,6 +202,19 @@ def main():
         "--fake-variants", fake_variants, "--pair-predictions", pair_out,
         "--out-dir", out_dir)
 
+    other_count = 0
+    if not args.skip_other_suites:
+        other_variants = RESULTS / "other_variants.csv"
+        other_manifest = RESULTS / "other_manifest.csv"
+        other_predictions = RESULTS / "other_variant_predictions.csv"
+        other_dir = RESULTS / "other_metrics"
+        generate_other_variants(pairs_dir, other_variants, other_manifest, RESULTS / "other_variant_sources")
+        other_combined, _ = score_resumable(other_variants, RESULTS / "other_batches", other_predictions, args)
+        other_count = len(other_combined)
+        run("Calculate metrics for the other suites", "metrics.py", "--pair-predictions", pair_out,
+            "--variant-predictions", other_predictions, "--manifest", other_manifest,
+            "--out-dir", other_dir)
+
     metadata = {
         "completed_at_utc": datetime.now(timezone.utc).isoformat(),
         "input_dataset": "data/pairs/*/{pre,post}.java",
@@ -176,6 +222,7 @@ def main():
         "real_fix_pairs": len(pair_ids),
         "fake_fix_variants_scored": len(combined),
         "fake_score_batches": len(batches),
+        "other_suite_variants_scored": other_count,
         "batch_tests": args.batch_tests,
         "device": args.device,
         "model_source": args.src_dir,
@@ -184,7 +231,7 @@ def main():
         "weights_pattern": args.weights_pattern,
     }
     (out_dir / "run_metadata.json").write_text(json.dumps(metadata, indent=2), encoding="utf-8")
-    print("\nExperiment complete. Final tables are in data/results/final_metrics/", flush=True)
+    print("\nExperiment complete. Fake-fix tables: data/results/final_metrics/; other suites: data/results/other_metrics/", flush=True)
 
 
 if __name__ == "__main__":
