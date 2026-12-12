@@ -1,2 +1,9 @@
 flakylens_src/
 flakylens_src/
+.hf_cache/
+flakylens_src/
+data/cache/
+__pycache__/
+data/results/fake_batches/
+data/results/other_batches/
+data/results/*_sources/

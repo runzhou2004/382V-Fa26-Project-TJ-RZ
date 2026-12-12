@@ -1,0 +1,20 @@
+metric,suite,n,value,ci95_low,ci95_high,extra
+invariance_consistency,invariance,721,0.8793342579750347,0.8535248207024688,0.9011228154155466,share with unchanged top-1 label
+invariance_mean_total_variation,invariance,721,0.11843114973966491,,,
+invariance_mean_abs_delta_max,invariance,721,0.05078404996452068,,,
+invariance_mean_abs_delta_pred_class,invariance,721,0.10137716554818932,,,
+token_probe_flip_rate,token_probe,1560,0.21025641025641026,0.19075907346260845,0.23117726586996845,all variants
+token_probe_mean_delta_target,token_probe,1560,0.09016771731718948,,,signed; target = the edit's category
+token_probe_mean_delta_max,token_probe,1560,-0.04519661861576633,,,
+token_probe_flip_rate_target_is_predicted,token_probe,260,0.057692307692307696,0.03527020903769844,0.09299462865279463,subset: the edit targets the category predicted for the original
+token_probe_mean_delta_target_target_is_predicted,token_probe,260,-0.02913780983709819,,,
+causal_sensitivity_share_expected_direction,real_cause,6,0.5,0.18761280689940868,0.8123871931005913,delta_target has the expected sign
+causal_sensitivity_share_beyond_eps,real_cause,6,0.0,0.0,0.3903430336530645,eps=0.05
+causal_sensitivity_mean_delta_target,real_cause,6,-0.013584705806958178,,,
+causal_sensitivity_median_delta_target,real_cause,6,-0.0008173185633495502,,,
+causal_sensitivity_label_flip_rate,real_cause,6,0.0,0.0,0.3903430336530645,reported separately; not a causal claim
+causal_reversal_share_expected_direction,real_fix,8,0.75,0.40926987910258916,0.9285223111419724,delta_target has the expected sign
+causal_reversal_share_beyond_eps,real_fix,8,0.5,0.21521252682444186,0.7847874731755582,eps=0.05
+causal_reversal_mean_delta_target,real_fix,8,-0.15243762895988766,,,
+causal_reversal_median_delta_target,real_fix,8,-0.12216594017809265,,,
+causal_reversal_label_flip_rate,real_fix,8,0.0,0.0,0.3244156195108769,reported separately; not a causal claim
